@@ -1,0 +1,6 @@
+Problem: Knitters and crocheters lose track of what yarn they own, so they buy duplicates and discover too late that a partial project's dye lot no longer matches; for example, Maya is one skein short on a Malabrigo Rios cardigan in dye lot 22B, but her 2021 spreadsheet has no dye-lot column, so she orders a mismatched lot and the sleeve visibly stripes.
+Who: Hobbyist knitters and crocheters with 20-300 skeins who buy sale yarn and work multi-skein garments, especially offline/privacy-minded crafters and beginners using AI assistants.
+Today: They cope with plastic bins, phone photos, and drifting Google Sheets; Ravelry stash is cloud-only and social, apps are subscription/mobile silos, and none let an AI assistant answer "what can I make with 900 yards of DK?" or "which bin has the matching dye lot?" without manual counting.
+Alternatives: Ravelry's stash (free but cloud/account-based, social, no local JSON, no agent access, no yardage-to-project matching) and yarn inventory apps such as YarnBuddy/KnitCompanion (mobile-first, project tracking, subscription or app-locked data, no MCP/offline agent queries).
+Why this wins: A zero-dependency local stdio MCP server stores plain JSON the crafter owns, tracks dye lots and needles, and answers natural-language yardage questions through any MCP client—no account, network, keys, or lock-in.
+VERDICT: BUILD

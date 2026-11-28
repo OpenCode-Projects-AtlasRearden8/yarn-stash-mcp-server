@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:asdale-dynamics:yarn-stash:schema:1",
+  "title": "Yarn Stash MCP data file",
+  "description": "Plain JSON stash file written by yarn-stash-mcp. All data stays on the local machine.",
+  "type": "object",
+  "required": ["schema_version", "yarn", "projects", "needles"],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Store format version."
+    },
+    "yarn": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/yarn" }
+    },
+    "projects": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/project" }
+    },
+    "needles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/needle" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "yarn": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "brand",
+        "weight",
+        "color",
+        "dye_lot",
+        "yardage_per_skein",
+        "skeins",
+        "grams_per_skein",
+        "fiber",
+        "location",
+        "notes",
+        "added_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^yarn_[0-9a-f]{10}$" },
+        "name": { "type": "string", "minLength": 1 },
+        "brand": { "type": "string" },
+        "weight": {
+          "type": "string",
+          "enum": ["lace", "fingering", "sport", "dk", "worsted", "aran", "bulky", "super-bulky"]
+        },
+        "color": { "type": "string", "minLength": 1 },
+        "dye_lot": { "type": "string", "minLength": 1 },
+        "yardage_per_skein": { "type": "number", "exclusiveMinimum": 0 },
+        "skeins": { "type": "number", "exclusiveMinimum": 0 },
+        "grams_per_skein": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        },
+        "fiber": { "type": "string" },
+        "location": { "type": "string" },
+        "notes": { "type": "string" },
+        "added_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "pattern",
+        "status",
+        "yarn_ids",
+        "required_yardage",
+        "needle_ids",
+        "notes",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^project_[0-9a-f]{10}$" },
+        "name": { "type": "string", "minLength": 1 },
+        "pattern": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["planned", "in_progress", "finished", "frogged"]
+        },
+        "yarn_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^yarn_[0-9a-f]{10}$" },
+          "uniqueItems": true
+        },
+        "required_yardage": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        },
+        "needle_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^needle_[0-9a-f]{10}$" },
+          "uniqueItems": true
+        },
+        "notes": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "needle": {
+      "type": "object",
+      "required": [
+        "id",
+        "size_mm",
+        "size_us",
+        "type",
+        "length_cm",
+        "material",
+        "quantity",
+        "notes",
+        "created_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^needle_[0-9a-f]{10}$" },
+        "size_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "size_us": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "circular",
+            "straight",
+            "double-pointed",
+            "interchangeable",
+            "crochet-hook",
+            "other"
+          ]
+        },
+        "length_cm": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        },
+        "material": { "type": "string" },
+        "quantity": { "type": "integer", "minimum": 1 },
+        "notes": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
