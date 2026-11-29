@@ -307,6 +307,102 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(summary["project_count"], 1)
         self.assertEqual(summary["projects_by_status"], {"planned": 1})
         self.assertEqual(summary["needle_count"], 1)
+        self.assertEqual(summary["needle_quantity"], 1)
+
+    def test_blank_optional_numbers_become_none(self):
+        yarn = self.store.add_yarn(
+            name="Rios",
+            weight="worsted",
+            color="Blue",
+            yardage_per_skein=210,
+            grams_per_skein="",
+        )
+        self.assertIsNone(yarn["grams_per_skein"])
+        project = self.store.add_project(name="Flax", required_yardage="")
+        self.assertIsNone(project["required_yardage"])
+        needle = self.store.add_needle(size_mm=4, length_cm="")
+        self.assertIsNone(needle["length_cm"])
+
+    def test_zero_skeins_persists(self):
+        record = self.add_rios()
+        self.store.adjust_yarn(yarn_id=record["id"], set_skeins=0)
+        reloaded = StashStore(self.path)
+        self.assertEqual(reloaded.get_yarn(record["id"])["skeins"], 0)
+        self.assertEqual(reloaded.get_yarn(record["id"])["total_yardage"], 0)
+
+    def test_needle_quantity_summary(self):
+        self.store.add_needle(size_mm=4, quantity=2)
+        self.store.add_needle(size_mm=5, quantity=3)
+        summary = self.store.summary()
+        self.assertEqual(summary["needle_count"], 2)
+        self.assertEqual(summary["needle_quantity"], 5)
+
+    def load_modified(self, mutate):
+        self.add_rios()
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        mutate(data)
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(StashError) as context:
+            StashStore(self.path)
+        return str(context.exception)
+
+    def test_load_rejects_missing_required_field(self):
+        def mutate(data):
+            del data["yarn"][0]["weight"]
+
+        message = self.load_modified(mutate)
+        self.assertIn("yarn[0]", message)
+        self.assertIn("weight", message)
+
+    def test_load_rejects_bad_numeric_field(self):
+        def mutate(data):
+            data["yarn"][0]["skeins"] = "three"
+
+        message = self.load_modified(mutate)
+        self.assertIn("yarn[0].skeins", message)
+        self.assertIn("must be a number", message)
+
+    def test_load_rejects_unknown_enum(self):
+        def mutate(data):
+            data["yarn"][0]["weight"] = "mystery"
+
+        message = self.load_modified(mutate)
+        self.assertIn("yarn[0].weight", message)
+        self.assertIn("must be one of", message)
+
+    def test_load_rejects_extra_field(self):
+        def mutate(data):
+            data["yarn"][0]["extra"] = "nope"
+
+        message = self.load_modified(mutate)
+        self.assertIn("unexpected field", message)
+
+    def test_load_rejects_bad_id(self):
+        def mutate(data):
+            data["yarn"][0]["id"] = "yarn_123"
+
+        message = self.load_modified(mutate)
+        self.assertIn("yarn[0].id", message)
+        self.assertIn("lowercase hex", message)
+
+    def test_load_rejects_bad_timestamp(self):
+        def mutate(data):
+            data["yarn"][0]["added_at"] = "yesterday"
+
+        message = self.load_modified(mutate)
+        self.assertIn("yarn[0].added_at", message)
+        self.assertIn("ISO 8601", message)
+
+    def test_load_rejects_bad_project_id_list(self):
+        yarn = self.add_rios()
+        self.store.add_project(name="Flax", yarn_ids=[yarn["id"]])
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data["projects"][0]["yarn_ids"] = "not-a-list"
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(StashError) as context:
+            StashStore(self.path)
+        self.assertIn("projects[0].yarn_ids", str(context.exception))
+        self.assertIn("must be a list", str(context.exception))
 
 
 if __name__ == "__main__":

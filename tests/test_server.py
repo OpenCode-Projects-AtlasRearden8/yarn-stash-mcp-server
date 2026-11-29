@@ -392,6 +392,93 @@ class ServerTests(unittest.TestCase):
         response = json.loads(output.getvalue())
         self.assertEqual(response["error"]["code"], -32600)
 
+    def test_serve_notification_only_batch(self):
+        payload = (
+            json.dumps(
+                [
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                    {"jsonrpc": "2.0", "method": "exit"},
+                ]
+            )
+            + "\n"
+        )
+        output = io.StringIO()
+        self.server.serve(io.StringIO(payload), output)
+        self.assertEqual(output.getvalue(), "")
+        self.assertFalse(self.server.running)
+
+    def test_initialize_newer_protocol(self):
+        response = self.request("initialize", {"protocolVersion": "2025-06-18"})
+        self.assertEqual(response["result"]["protocolVersion"], "2025-06-18")
+
+    def test_what_can_i_make_zero_yardage(self):
+        added = self.data(
+            self.call(
+                "add_yarn",
+                {
+                    "name": "Rios",
+                    "weight": "worsted",
+                    "color": "Blue",
+                    "yardage_per_skein": 210,
+                    "skeins": 1,
+                },
+            )
+        )
+        self.data(self.call("adjust_yarn", {"yarn_id": added["id"], "set_skeins": 0}))
+        result = self.data(self.call("what_can_i_make", {"yarn_id": added["id"]}))
+        self.assertEqual(result["available_yardage"], 0)
+        self.assertEqual(result["projects"], [])
+        self.assertIn("no yardage left", result["message"])
+
+    def test_what_can_i_make_yarn_and_weight_rejected(self):
+        added = self.data(
+            self.call(
+                "add_yarn",
+                {
+                    "name": "Rios",
+                    "weight": "worsted",
+                    "color": "Blue",
+                    "yardage_per_skein": 210,
+                    "skeins": 1,
+                },
+            )
+        )
+        response = self.call(
+            "what_can_i_make", {"yarn_id": added["id"], "weight": "worsted"}
+        )
+        self.assertTrue(response["result"]["isError"])
+        self.assertIn(
+            "Do not pass weight with yarn_id",
+            response["result"]["content"][0]["text"],
+        )
+
+    def test_summary_needle_quantity(self):
+        self.data(self.call("add_needle", {"size_mm": 4, "quantity": 2}))
+        summary = self.data(self.call("stash_summary"))
+        self.assertEqual(summary["needle_count"], 1)
+        self.assertEqual(summary["needle_quantity"], 2)
+
+    def test_add_project_deduplicates_ids(self):
+        yarn = self.data(
+            self.call(
+                "add_yarn",
+                {
+                    "name": "Rios",
+                    "weight": "worsted",
+                    "color": "Blue",
+                    "yardage_per_skein": 210,
+                    "skeins": 1,
+                },
+            )
+        )
+        project = self.data(
+            self.call(
+                "add_project",
+                {"name": "Flax", "yarn_ids": [yarn["id"], yarn["id"]]},
+            )
+        )
+        self.assertEqual(len(project["yarn"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

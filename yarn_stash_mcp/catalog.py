@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 GENERAL_PROJECTS: list[dict[str, Any]] = [
@@ -444,8 +445,8 @@ def catalog_for_weight(weight: str | None) -> list[dict[str, Any]]:
 def projects_for_yardage(
     yardage: float, weight: str | None = None
 ) -> list[dict[str, Any]]:
-    if yardage <= 0:
-        raise ValueError("yardage must be greater than zero")
+    if not math.isfinite(yardage) or yardage <= 0:
+        raise ValueError("yardage must be a finite number greater than zero")
     results: list[dict[str, Any]] = []
     for item in catalog_for_weight(weight):
         minimum = float(item["min_yardage"])

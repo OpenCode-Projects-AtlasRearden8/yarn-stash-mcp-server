@@ -51,6 +51,10 @@ class CatalogTests(unittest.TestCase):
             projects_for_yardage(0, "worsted")
         with self.assertRaises(ValueError):
             projects_for_yardage(-10, "worsted")
+        with self.assertRaises(ValueError):
+            projects_for_yardage(float("nan"), "worsted")
+        with self.assertRaises(ValueError):
+            projects_for_yardage(float("inf"), "worsted")
 
     def test_results_are_sorted_by_minimum_descending(self):
         results = projects_for_yardage(5000, "fingering")

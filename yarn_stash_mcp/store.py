@@ -188,9 +188,9 @@ def _clean_number(
     minimum: float | None = None,
     allow_none: bool = False,
 ) -> int | float | None:
+    if allow_none and _is_blank(value):
+        return None
     if value is None:
-        if allow_none:
-            return None
         raise StashError(f"{field} is required")
     if isinstance(value, bool):
         raise StashError(f"{field} must be a number")
@@ -254,24 +254,232 @@ def _empty_store() -> dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, "yarn": [], "projects": [], "needles": []}
 
 
-def _require_list(data: dict[str, Any], key: str) -> None:
-    if not isinstance(data.get(key), list):
-        raise StashError(f"Stash file is missing a valid '{key}' list")
+_ID_PATTERNS = {
+    "yarn": re.compile(r"^yarn_[0-9a-f]{10}$"),
+    "project": re.compile(r"^project_[0-9a-f]{10}$"),
+    "needle": re.compile(r"^needle_[0-9a-f]{10}$"),
+}
+
+_TIMESTAMP_PATTERN = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$",
+    re.IGNORECASE,
+)
+
+_YARN_FIELDS = (
+    "id",
+    "name",
+    "brand",
+    "weight",
+    "color",
+    "dye_lot",
+    "yardage_per_skein",
+    "skeins",
+    "grams_per_skein",
+    "fiber",
+    "location",
+    "notes",
+    "added_at",
+    "updated_at",
+)
+
+_PROJECT_FIELDS = (
+    "id",
+    "name",
+    "pattern",
+    "status",
+    "yarn_ids",
+    "required_yardage",
+    "needle_ids",
+    "notes",
+    "created_at",
+    "updated_at",
+)
+
+_NEEDLE_FIELDS = (
+    "id",
+    "size_mm",
+    "size_us",
+    "type",
+    "length_cm",
+    "material",
+    "quantity",
+    "notes",
+    "created_at",
+)
 
 
-def _validate_records(data: dict[str, Any], key: str) -> None:
+def _invalid(path: str, message: str) -> StashError:
+    return StashError(f"Stash data is invalid at {path}: {message}")
+
+
+def _validate_keys(record: Any, path: str, fields: tuple[str, ...]) -> None:
+    if not isinstance(record, dict):
+        raise _invalid(path, "expected an object")
+    missing = [field for field in fields if field not in record]
+    if missing:
+        raise _invalid(path, f"missing field(s): {', '.join(missing)}")
+    extra = sorted(set(record) - set(fields))
+    if extra:
+        raise _invalid(path, f"unexpected field(s): {', '.join(extra)}")
+
+
+def _validate_string(
+    record: dict[str, Any], field: str, path: str, *, allow_empty: bool = False
+) -> str:
+    value = record[field]
+    if not isinstance(value, str):
+        raise _invalid(f"{path}.{field}", "must be text")
+    if not allow_empty and not value.strip():
+        raise _invalid(f"{path}.{field}", "must not be empty")
+    return value
+
+
+def _validate_enum(
+    record: dict[str, Any], field: str, path: str, valid: tuple[str, ...]
+) -> str:
+    value = _validate_string(record, field, path)
+    if value not in valid:
+        raise _invalid(f"{path}.{field}", f"must be one of: {', '.join(valid)}")
+    return value
+
+
+def _validate_number(
+    record: dict[str, Any],
+    field: str,
+    path: str,
+    *,
+    minimum: float | None = None,
+    exclusive_minimum: float | None = None,
+    allow_none: bool = False,
+    integer: bool = False,
+) -> None:
+    value = record[field]
+    if value is None:
+        if allow_none:
+            return
+        raise _invalid(f"{path}.{field}", "must be a number")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _invalid(f"{path}.{field}", "must be a number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise _invalid(f"{path}.{field}", "must be a finite number")
+    if integer and not number.is_integer():
+        raise _invalid(f"{path}.{field}", "must be a whole number")
+    if minimum is not None and number < minimum:
+        raise _invalid(f"{path}.{field}", f"must be at least {minimum}")
+    if exclusive_minimum is not None and number <= exclusive_minimum:
+        raise _invalid(f"{path}.{field}", f"must be greater than {exclusive_minimum}")
+
+
+def _validate_timestamp(record: dict[str, Any], field: str, path: str) -> None:
+    value = _validate_string(record, field, path)
+    if not _TIMESTAMP_PATTERN.match(value):
+        raise _invalid(f"{path}.{field}", "must be an ISO 8601 date-time")
+
+
+def _validate_id(record: dict[str, Any], field: str, path: str, kind: str) -> str:
+    value = _validate_string(record, field, path)
+    if not _ID_PATTERNS[kind].match(value):
+        raise _invalid(
+            f"{path}.{field}",
+            f"must match {kind}_ followed by 10 lowercase hex characters",
+        )
+    return value
+
+
+def _validate_id_list(record: dict[str, Any], field: str, path: str, kind: str) -> None:
+    value = record[field]
+    if not isinstance(value, list):
+        raise _invalid(f"{path}.{field}", "must be a list of ids")
     seen: set[str] = set()
-    for index, record in enumerate(data[key]):
-        if not isinstance(record, dict):
-            raise StashError(f"Stash file has a non-object record at {key}[{index}]")
-        identifier = record.get("id")
-        if not isinstance(identifier, str) or not identifier:
-            raise StashError(
-                f"Stash file has a record without a valid id at {key}[{index}]"
+    for index, item in enumerate(value):
+        if not isinstance(item, str) or not _ID_PATTERNS[kind].match(item):
+            raise _invalid(
+                f"{path}.{field}[{index}]",
+                f"must match {kind}_ followed by 10 lowercase hex characters",
             )
-        if identifier in seen:
-            raise StashError(f"Stash file has a duplicate id '{identifier}' in {key}")
-        seen.add(identifier)
+        if item in seen:
+            raise _invalid(f"{path}.{field}[{index}]", f"duplicate id '{item}'")
+        seen.add(item)
+
+
+def _validate_yarn_record(record: Any, path: str) -> None:
+    _validate_keys(record, path, _YARN_FIELDS)
+    assert isinstance(record, dict)
+    _validate_id(record, "id", path, "yarn")
+    _validate_string(record, "name", path)
+    _validate_string(record, "brand", path, allow_empty=True)
+    _validate_enum(record, "weight", path, VALID_WEIGHTS)
+    _validate_string(record, "color", path)
+    _validate_string(record, "dye_lot", path)
+    _validate_number(record, "yardage_per_skein", path, exclusive_minimum=0)
+    _validate_number(record, "skeins", path, minimum=0)
+    _validate_number(
+        record, "grams_per_skein", path, exclusive_minimum=0, allow_none=True
+    )
+    _validate_string(record, "fiber", path, allow_empty=True)
+    _validate_string(record, "location", path, allow_empty=True)
+    _validate_string(record, "notes", path, allow_empty=True)
+    _validate_timestamp(record, "added_at", path)
+    _validate_timestamp(record, "updated_at", path)
+
+
+def _validate_project_record(record: Any, path: str) -> None:
+    _validate_keys(record, path, _PROJECT_FIELDS)
+    assert isinstance(record, dict)
+    _validate_id(record, "id", path, "project")
+    _validate_string(record, "name", path)
+    _validate_string(record, "pattern", path, allow_empty=True)
+    _validate_enum(record, "status", path, VALID_PROJECT_STATUSES)
+    _validate_id_list(record, "yarn_ids", path, "yarn")
+    _validate_number(
+        record, "required_yardage", path, exclusive_minimum=0, allow_none=True
+    )
+    _validate_id_list(record, "needle_ids", path, "needle")
+    _validate_string(record, "notes", path, allow_empty=True)
+    _validate_timestamp(record, "created_at", path)
+    _validate_timestamp(record, "updated_at", path)
+
+
+def _validate_needle_record(record: Any, path: str) -> None:
+    _validate_keys(record, path, _NEEDLE_FIELDS)
+    assert isinstance(record, dict)
+    _validate_id(record, "id", path, "needle")
+    _validate_number(record, "size_mm", path, exclusive_minimum=0)
+    _validate_string(record, "size_us", path, allow_empty=True)
+    _validate_enum(record, "type", path, VALID_NEEDLE_TYPES)
+    _validate_number(record, "length_cm", path, exclusive_minimum=0, allow_none=True)
+    _validate_string(record, "material", path, allow_empty=True)
+    _validate_number(record, "quantity", path, minimum=1, integer=True)
+    _validate_string(record, "notes", path, allow_empty=True)
+    _validate_timestamp(record, "created_at", path)
+
+
+def _validate_data(data: Any) -> None:
+    _validate_keys(data, "root", ("schema_version", "yarn", "projects", "needles"))
+    assert isinstance(data, dict)
+    version = data["schema_version"]
+    if isinstance(version, bool) or version != SCHEMA_VERSION:
+        raise _invalid(
+            "root.schema_version", f"must be {SCHEMA_VERSION}, got {version!r}"
+        )
+    for key, validator in (
+        ("yarn", _validate_yarn_record),
+        ("projects", _validate_project_record),
+        ("needles", _validate_needle_record),
+    ):
+        collection = data[key]
+        if not isinstance(collection, list):
+            raise _invalid(f"root.{key}", "must be a list")
+        seen: set[str] = set()
+        for index, record in enumerate(collection):
+            path = f"{key}[{index}]"
+            validator(record, path)
+            assert isinstance(record, dict)
+            identifier = record["id"]
+            if identifier in seen:
+                raise _invalid(f"{path}.id", f"duplicate id '{identifier}'")
+            seen.add(identifier)
 
 
 class StashStore:
@@ -297,18 +505,16 @@ class StashStore:
             ) from exc
         if not isinstance(data, dict):
             raise StashError(f"Stash file {self.path} must contain a JSON object")
-        version = data.get("schema_version")
-        if isinstance(version, bool) or version != SCHEMA_VERSION:
-            raise StashError(
-                f"Stash file {self.path} has schema_version {version!r}; expected {SCHEMA_VERSION}"
-            )
-        for key in ("yarn", "projects", "needles"):
-            _require_list(data, key)
-            _validate_records(data, key)
+        try:
+            _validate_data(data)
+        except StashError as exc:
+            raise StashError(f"Stash file {self.path}: {exc}") from exc
         return data
 
     def _save(self) -> None:
-        payload = json.dumps(self._data, indent=2, ensure_ascii=False) + "\n"
+        payload = (
+            json.dumps(self._data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        )
         parent = self.path.parent
         parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(
@@ -463,6 +669,7 @@ class StashStore:
                 "added_at": timestamp,
                 "updated_at": timestamp,
             }
+            _validate_yarn_record(record, "yarn[new]")
             self._data["yarn"].append(record)
             self._save()
             return self._yarn_view(record)
@@ -600,6 +807,7 @@ class StashStore:
                 "created_at": timestamp,
                 "updated_at": timestamp,
             }
+            _validate_project_record(record, "projects[new]")
             self._data["projects"].append(record)
             self._save()
             return self._project_view(record)
@@ -670,6 +878,7 @@ class StashStore:
                 "notes": _clean_text(notes, "notes"),
                 "created_at": timestamp,
             }
+            _validate_needle_record(record, "needles[new]")
             self._data["needles"].append(record)
             self._save()
             return self._needle_view(record)
@@ -742,6 +951,9 @@ class StashStore:
                 projects_by_status[project["status"]] = (
                     projects_by_status.get(project["status"], 0) + 1
                 )
+            needle_quantity = sum(
+                int(record["quantity"]) for record in self._data["needles"]
+            )
             return {
                 "schema_version": self._data["schema_version"],
                 "data_file": str(self.path),
@@ -754,4 +966,5 @@ class StashStore:
                 "project_count": len(self._data["projects"]),
                 "projects_by_status": projects_by_status,
                 "needle_count": len(self._data["needles"]),
+                "needle_quantity": needle_quantity,
             }

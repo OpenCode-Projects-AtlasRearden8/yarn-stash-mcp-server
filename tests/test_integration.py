@@ -44,7 +44,13 @@ class IntegrationTests(unittest.TestCase):
     def tearDown(self):
         if self.process.poll() is None:
             self.process.kill()
-        self.process.communicate(timeout=10)
+        try:
+            self.process.communicate(timeout=10)
+        except ValueError:
+            pass
+        for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+            if stream is not None and not stream.closed:
+                stream.close()
         self.temp_dir.cleanup()
 
     def send(self, message):
@@ -166,6 +172,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(summary["total_yardage"], 630)
         self.assertEqual(summary["project_count"], 1)
         self.assertEqual(summary["needle_count"], 1)
+        self.assertEqual(summary["needle_quantity"], 1)
 
         projects = self.tool("list_projects", {"status": "in_progress"}, request_id=11)
         self.assertEqual(projects["count"], 1)
@@ -272,6 +279,49 @@ class IntegrationTests(unittest.TestCase):
             if second.poll() is None:
                 second.kill()
             second.communicate(timeout=10)
+
+    def test_eof_exits_cleanly(self):
+        self.rpc("initialize", {"protocolVersion": "2024-11-05"}, 1)
+        self.process.stdin.close()
+        self.process.wait(timeout=10)
+        self.assertEqual(self.process.returncode, 0)
+        self.assertEqual(self.process.stderr.read(), "")
+
+    def test_invalid_store_fails_startup(self):
+        bad_path = Path(self.temp_dir.name) / "bad.json"
+        bad_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "yarn": [{"id": "yarn_1234567890"}],
+                    "projects": [],
+                    "needles": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        env = os.environ.copy()
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = str(ROOT) + (os.pathsep + existing if existing else "")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "yarn_stash_mcp.server",
+                "--data",
+                str(bad_path),
+            ],
+            check=False,
+            cwd=str(ROOT),
+            input="",
+            text=True,
+            capture_output=True,
+            env=env,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("yarn[0]", result.stderr)
+        self.assertIn("missing field", result.stderr)
 
 
 if __name__ == "__main__":

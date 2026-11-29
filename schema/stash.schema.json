@@ -54,7 +54,7 @@
         "color": { "type": "string", "minLength": 1 },
         "dye_lot": { "type": "string", "minLength": 1 },
         "yardage_per_skein": { "type": "number", "exclusiveMinimum": 0 },
-        "skeins": { "type": "number", "exclusiveMinimum": 0 },
+        "skeins": { "type": "number", "minimum": 0 },
         "grams_per_skein": {
           "type": ["number", "null"],
           "exclusiveMinimum": 0

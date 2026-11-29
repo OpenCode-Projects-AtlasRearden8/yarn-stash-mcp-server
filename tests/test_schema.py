@@ -118,6 +118,18 @@ class SchemaTests(unittest.TestCase):
             for prop in schema["properties"].values():
                 self.assertIn("type", prop)
 
+    def test_zero_skeins_matches_schema(self):
+        data = self.build_store()
+        store = StashStore(self.path)
+        store.adjust_yarn(yarn_id=data["yarn"][0]["id"], set_skeins=0)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["yarn"][0]["skeins"], 0)
+        self.assertEqual(
+            self.schema["$defs"]["yarn"]["properties"]["skeins"]["minimum"], 0
+        )
+        if jsonschema is not None:
+            jsonschema.validate(data, self.schema)
+
 
 if __name__ == "__main__":
     unittest.main()

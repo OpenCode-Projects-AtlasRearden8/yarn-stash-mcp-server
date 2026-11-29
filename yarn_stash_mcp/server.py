@@ -16,9 +16,16 @@ DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
 INSTRUCTIONS = (
     "Local yarn stash manager for knitters and crocheters. Use add_yarn to record skeins "
-    "with dye lots, add_project and add_needle to track works in progress, list_yarn to search "
-    "the stash, and what_can_i_make to turn a yardage or a stored yarn into feasible project ideas. "
-    "Data stays in a plain JSON file on this computer. No network calls."
+    "with weight, color, dye lot, and yardage; adjust_yarn to subtract used skeins; "
+    "add_project, set_project_status, and list_projects to track projects; add_needle and "
+    "list_needles to track tools; list_yarn and get_yarn to search the stash; "
+    "what_can_i_make to turn a yardage or a stored yarn into feasible project ideas; and "
+    "stash_summary for totals. Data stays in a plain JSON file on this computer. No network calls."
+)
+
+YARDAGE_ESTIMATE_NOTE = (
+    "Yardage ranges are broad estimates for common projects, not a guarantee for a "
+    "specific pattern. Check the pattern's size and gauge before casting on."
 )
 
 TOOLS: list[dict[str, Any]] = [
@@ -168,7 +175,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "add_project",
         "description": (
             "Add a knitting or crochet project, linking stash yarn ids and needle ids. Returns "
-            "linked yardage and any shortfall against required_yardage."
+            "linked yardage and any shortfall against required_yardage. Linked yardage is "
+            "informational; it does not reserve or subtract yarn from the stash."
         ),
         "inputSchema": {
             "type": "object",
@@ -344,7 +352,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "stash_summary",
         "description": (
             "Summarize the stash: total skeins and yardage, breakdown by weight, low or out-of-stock "
-            "yarn, project counts, and needle count."
+            "yarn, project counts, and needle records plus total tool quantity."
         ),
         "inputSchema": {
             "type": "object",
@@ -629,16 +637,25 @@ class YarnStashServer:
                 raise StashError("yardage must be greater than zero")
             weight = normalize_weight(weight_arg) if weight_arg is not None else None
             basis = {"type": "yardage"}
+        if available <= 0:
+            return {
+                "available_yardage": round(available, 1),
+                "weight": weight if weight is not None else "any",
+                "basis": basis,
+                "projects": [],
+                "note": YARDAGE_ESTIMATE_NOTE,
+                "message": (
+                    "This yarn has no yardage left. Adjust its skein count after you restock it, "
+                    "or choose another yarn."
+                ),
+            }
         projects = projects_for_yardage(available, weight)
         result: dict[str, Any] = {
             "available_yardage": round(available, 1),
             "weight": weight if weight is not None else "any",
             "basis": basis,
             "projects": projects,
-            "note": (
-                "Yardage ranges are broad estimates for common projects, not a guarantee for a "
-                "specific pattern. Check the pattern's size and gauge before casting on."
-            ),
+            "note": YARDAGE_ESTIMATE_NOTE,
         }
         if not projects:
             result["message"] = (
